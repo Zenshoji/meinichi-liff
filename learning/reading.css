@@ -36,3 +36,24 @@
   body .site-page-top { background:var(--leaf); }
   body :focus-visible { outline:3px solid var(--leaf); outline-offset:3px; }
 }
+
+@media screen {
+  main nav.temple-home {
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:center;
+    gap:0 1.25rem;
+    border-block:1px solid var(--rule);
+    padding-block:4px;
+    font:600 1rem/1.5 var(--sans);
+  }
+  main nav.temple-home:first-of-type { margin:0 0 12px !important; }
+  main nav.temple-home a {
+    display:inline-flex;
+    align-items:center;
+    min-height:44px;
+    text-underline-offset:4px;
+    text-decoration:underline;
+  }
+}
+@media print { main nav.temple-home:first-of-type { display:none; } }
