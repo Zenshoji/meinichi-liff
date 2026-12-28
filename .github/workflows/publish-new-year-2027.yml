@@ -1,0 +1,99 @@
+name: Publish the 2027 New Year column
+on:
+  schedule:
+    - cron: '0,12,30,47 0 1 1 *'
+      timezone: Asia/Tokyo
+  workflow_dispatch:
+
+concurrency:
+  group: new-year-column-2027
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check publication date
+        id: date
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "mode=preflight" >> "$GITHUB_OUTPUT"
+          elif [[ "$(TZ=Asia/Tokyo date +%F)" == 2027-01-01 ]]; then
+            echo "mode=publish" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out current main
+        if: steps.date.outputs.mode != ''
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+
+      - name: Validate or publish the column
+        if: steps.date.outputs.mode != ''
+        shell: bash
+        env:
+          MODE: ${{ steps.date.outputs.mode }}
+          ARTICLE_PATCH: ${{ secrets.NEW_YEAR_COLUMN_2027_PATCH }}
+          GH_TOKEN: ${{ github.token }}
+          ARTICLE_URL: https://zenshoji.github.io/meinichi-liff/learning/articles/014.html
+        run: |
+          set -euo pipefail
+          test -n "$ARTICLE_PATCH"
+          patch="$(mktemp)"
+          result="$(mktemp)"
+          trap 'rm -f "$patch" "$result"' EXIT
+          printf '%s' "$ARTICLE_PATCH" | base64 --decode | gzip --decompress > "$patch"
+          unset ARTICLE_PATCH
+
+          if [[ "$MODE" == preflight ]]; then
+            git apply --check --index "$patch"
+            echo "The article patch applies to main. No article changes were committed."
+          elif git cat-file -e HEAD:learning/articles/014.html 2>/dev/null; then
+            git apply --reverse --check --index "$patch"
+            if curl -fsSL -o "$result" "$ARTICLE_URL" && grep -Fq '羊を見失った二人' "$result"; then
+              echo "The article is already published."
+              exit 0
+            fi
+          else
+            git apply --check --index "$patch"
+            git apply --index "$patch"
+            git diff --cached --check
+            expected="$(printf '%s\n' learning/articles/{013.html,014.html,index.html})"
+            actual="$(git diff --cached --name-only)"
+            [[ "$actual" == "$expected" ]]
+            git -c user.name='github-actions[bot]' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit -m 'Publish the 2027 New Year column'
+            git push origin HEAD:main
+          fi
+
+          build_url="$(gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --jq .url)"
+          build_endpoint="${build_url#https://api.github.com/}"
+          [[ "$build_endpoint" == "repos/$GITHUB_REPOSITORY/pages/builds/"* ]]
+          for attempt in {1..48}; do
+            status="$(gh api "$build_endpoint" --jq .status)"
+            case "$status" in
+              built) break ;;
+              errored) echo "::error::GitHub Pages build failed"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          [[ "$status" == built ]]
+          if [[ "$MODE" == publish ]]; then
+            for attempt in {1..12}; do
+              if curl -fsSL -o "$result" "$ARTICLE_URL" && grep -Fq '羊を見失った二人' "$result"; then
+                echo "Verified the live article."
+                exit 0
+              fi
+              sleep 10
+            done
+            echo "::error::The new article did not appear at the public URL"
+            exit 1
+          fi
+          echo "The current GitHub Pages site rebuilt successfully during preflight."
