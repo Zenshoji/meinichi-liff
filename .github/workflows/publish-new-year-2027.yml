@@ -1,5 +1,9 @@
 name: Publish the 2027 New Year column
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-new-year-2027.yml'
   schedule:
     - cron: '0,12,30,47 0 1 1 *'
       timezone: Asia/Tokyo
